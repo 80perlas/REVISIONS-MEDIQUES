@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="ca">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Llibre de Caixa — Centre Mèdic Olot, SL</title>
+<style>
+  :root{--line:#ccc;--ink:#000}
+  html,body{background:#fff;color:var(--ink);margin:0;font-family:Arial,Helvetica,sans-serif}
+  header{padding:12px 16px;border-bottom:1px solid var(--line);background:#fff;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+  h1{margin:0;font-size:18px}
+  label{font-size:13px}
+  input,button{border:1px solid #999;background:#fff;color:#000;padding:4px}
+  button{cursor:pointer}
+  main{padding:16px}
+  .card{padding:10px;border:1px solid #ddd;background:#fff;margin:16px 0}
+  table{width:100%;border-collapse:collapse}
+  th,td{border:1px solid var(--line);padding:6px;font-size:14px}
+  .right{text-align:right}
+  .two-col{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  @page{size:A4 portrait;margin:12mm}
+</style>
+</head>
+<body>
+<header>
+  <h1>LLIBRE DE CAIXA — CENTRE MÈDIC OLOT, SL</h1>
+  <label>Data <input id="dataDia" type="date"></label>
+  <button id="btnImprimir">Imprimir</button>
+  <span id="expInfo" style="margin-left:auto;font-size:12px;color:#333"></span>
+</header>
+<main>
+  <section class="card">
+    <div class="two-col">
+      <div>
+        <table>
+          <tbody>
+            <tr><td>Data</td><td class="right"><span id="lbData"></span></td></tr>
+            <tr><td>Saldo inicial (arrastrat)</td><td class="right"><input id="lbSaldoInicial" value="0,00" style="width:140px;text-align:right"></td></tr>
+            <tr><td>Ingressos EFECTIU (revisions)</td><td class="right"><input id="lbIngresEfectiu" value="0,00" style="width:140px;text-align:right"></td></tr>
+            <tr><td colspan="2"><em>Moviments del dia</em></td></tr>
+            <tr><td>Sobre ingrés</td><td class="right"><input id="lbSobreIngres" value="0,00" style="width:140px;text-align:right"></td></tr>
+            <tr><td>Francesc</td><td class="right"><input id="lbFrancesc" value="0,00" style="width:140px;text-align:right"></td></tr>
+            <tr><td>Vales</td><td class="right"><input id="lbVales" value="0,00" style="width:140px;text-align:right"></td></tr>
+            <tr><td>Despeses</td><td class="right"><input id="lbDespeses" value="0,00" style="width:140px;text-align:right"></td></tr>
+            <tr><td>Despeses Correos</td><td class="right"><input id="lbDespCorreos" value="0,00" style="width:140px;text-align:right"></td></tr>
+            <tr><td>Ingrés efectiu al banc</td><td class="right"><input id="lbIngresBanc" value="0,00" style="width:140px;text-align:right"></td></tr>
+            <tr><td>Varis (despeses)</td><td class="right"><input id="lbVaris" value="0,00" style="width:140px;text-align:right"></td></tr>
+            <tr><td>Sortides d'efectiu</td><td class="right"><input id="lbSortidesEf" value="0,00" style="width:140px;text-align:right"></td></tr>
+            <tr><td>Ingressos (Haber)</td><td class="right"><input id="lbIngressosHaber" value="0,00" style="width:140px;text-align:right"></td></tr>
+            <tr><td><b>Saldo teòric final</b></td><td class="right"><b id="lbSaldoFinal" data-raw="0">€0,00</b></td></tr>
+          </tbody>
+        </table>
+        <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">
+          <button id="btnGuardar">Guardar dia</button>
+          <button id="btnCarregar">Carregar dia</button>
+          <button id="btnTancar">Tancar dia (arrastrar saldo i arqueig)</button>
+        </div>
+      </div>
+      <div>
+        <h3>Arqueig de caixa</h3>
+        <table class="denoms">
+          <thead><tr><th>Denominació</th><th class="right">Quantitat</th><th class="right">Import</th></tr></thead>
+          <tbody id="arqueigBody"></tbody>
+          <tfoot>
+            <tr><td class="right" colspan="2"><b>Total comptat</b></td><td class="right"><b id="arqueigTotal">€0,00</b></td></tr>
+            <tr><td class="right" colspan="2"><b>Desquadrament (comptat − saldo teòric)</b></td><td class="right"><b id="arqueigDesq">€0,00</b></td></tr>
+          </tfoot>
+        </table>
+      </div>
+    </div>
+    <div style="margin-top:6px;color:#444;font-size:12px">
+      Saldo teòric final = Saldo inicial + Ingressos EFECTIU + Ingressos (Haber) − (Sobre ingrés + Francesc + Vales + Despeses + Despeses Correos + Ingrés efectiu al banc + Varis + Sortides d’efectiu)
+    </div>
+  </section>
+</main>
+
+<script>
+function todayISO(){ const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; }
+function parseMoney(str){ if(!str) return 0; const clean = String(str).replace(/[^0-9,.-]/g,'').replace(/\./g,'').replace(/,(\d{2})$/,'.$1'); const n=parseFloat(clean); return isNaN(n)?0:n; }
+function fmtEUR(n){ return Number(n||0).toLocaleString('ca-ES',{style:'currency',currency:'EUR'}); }
+function nextISO(d){ const nd = new Date(d.getTime()+86400000); return `${nd.getFullYear()}-${String(nd.getMonth()+1).padStart(2,'0')}-${String(nd.getDate()).padStart(2,'0')}`; }
+
+const denomVals = [500,200,100,50,20,10,5,2,1,0.5,0.2,0.1,0.05,0.02,0.01];
+const dataDia = document.getElementById('dataDia');
+const expInfo = document.getElementById('expInfo');
+
+document.getElementById('btnImprimir').addEventListener('click', ()=> window.print());
+
+function renderArqueig(){
+  const body=document.getElementById('arqueigBody'); body.innerHTML='';
+  denomVals.forEach(d=>{
+    const tr=document.createElement('tr');
+    tr.innerHTML = `<td>${d.toLocaleString('ca-ES',{style:'currency',currency:'EUR'})}</td>
+                    <td class=\"right\"><input data-denom=\"${d}\" type=\"number\" min=\"0\" step=\"1\" value=\"0\" style=\"width:80px;text-align:right\"></td>
+                    <td class=\"right\" data-subtotal>€0,00</td>`;
+    body.appendChild(tr);
+  });
+  body.addEventListener('input', calcArqueig);
+}
+function calcArqueig(){
+  const body=document.getElementById('arqueigBody'); let total=0;
+  body.querySelectorAll('tr').forEach(tr=>{
+    const denom=parseFloat(tr.querySelector('input').getAttribute('data-denom'));
+    const qty=parseFloat(tr.querySelector('input').value||'0');
+    const sub=denom*qty; total+=sub;
+    tr.querySelector('[data-subtotal]').textContent = fmtEUR(sub);
+  });
+  document.getElementById('arqueigTotal').textContent = fmtEUR(total);
+  const teoric=parseFloat(document.getElementById('lbSaldoFinal').getAttribute('data-raw')||'0');
+  document.getElementById('arqueigDesq').textContent = fmtEUR(total - teoric);
+}
+
+function calcSaldoFinal(){
+  const ini=parseMoney(document.getElementById('lbSaldoInicial').value);
+  const esperat=parseMoney(document.getElementById('lbIngresEfectiu').value);
+  const sobre=parseMoney(document.getElementById('lbSobreIngres').value);
+  const fra=parseMoney(document.getElementById('lbFrancesc').value);
+  const val=parseMoney(document.getElementById('lbVales').value);
+  const desp=parseMoney(document.getElementById('lbDespeses').value);
+  const dc=parseMoney(document.getElementById('lbDespCorreos').value);
+  const ib=parseMoney(document.getElementById('lbIngresBanc').value);
+  const varis=parseMoney(document.getElementById('lbVaris').value);
+  const se=parseMoney(document.getElementById('lbSortidesEf').value);
+  const ih=parseMoney(document.getElementById('lbIngressosHaber').value);
+  const final = ini + esperat + ih - (sobre + fra + val + desp + dc + ib + varis + se);
+  const el = document.getElementById('lbSaldoFinal');
+  el.textContent = fmtEUR(final);
+  el.setAttribute('data-raw', String(final.toFixed(2)));
+  calcArqueig();
+}
+
+['lbSaldoInicial','lbIngresEfectiu','lbSobreIngres','lbFrancesc','lbVales','lbDespeses','lbDespCorreos','lbIngresBanc','lbVaris','lbSortidesEf','lbIngressosHaber']
+  .forEach(id=>{ document.getElementById(id).addEventListener('input', ()=>{ calcSaldoFinal(); saveDayAuto(); }); });
+
+function cDayKey(){ return 'cashDia_'+dataDia.value; }
+function saveDayAuto(){ localStorage.setItem(cDayKey(), JSON.stringify(exportDay())); }
+document.getElementById('btnGuardar').addEventListener('click', ()=>{ saveDayAuto(); alert('Dia guardat (caixa)'); });
+document.getElementById('btnCarregar').addEventListener('click', ()=>{ const ok=importDay(JSON.parse(localStorage.getItem(cDayKey())||'null')); if(ok) alert('Dia carregat'); });
+
+function exportDay(){
+  return {
+    date: dataDia.value,
+    llibre: {
+      saldo_inicial: document.getElementById('lbSaldoInicial').value,
+      ingressos_efectiu: document.getElementById('lbIngresEfectiu').value,
+      sobre: document.getElementById('lbSobreIngres').value,
+      francesc: document.getElementById('lbFrancesc').value,
+      vales: document.getElementById('lbVales').value,
+      despeses: document.getElementById('lbDespeses').value,
+      despCorreos: document.getElementById('lbDespCorreos').value,
+      ingresBanc: document.getElementById('lbIngresBanc').value,
+      varis: document.getElementById('lbVaris').value,
+      sortides: document.getElementById('lbSortidesEf').value,
+      ingressos_haber: document.getElementById('lbIngressosHaber').value,
+      denoms: Array.from(document.querySelectorAll('#arqueigBody tr')).map(tr=>({ denom: tr.querySelector('input').getAttribute('data-denom'), qty: tr.querySelector('input').value })),
+      saldo_final: document.getElementById('lbSaldoFinal').getAttribute('data-raw')
+    }
+  };
+}
+
+function importDay(data){
+  if(!data) return false;
+  const L = data.llibre||{};
+  document.getElementById('lbSaldoInicial').value = L.saldo_inicial||'0,00';
+  document.getElementById('lbIngresEfectiu').value = L.ingressos_efectiu||'0,00';
+  document.getElementById('lbSobreIngres').value = L.sobre||'0,00';
+  document.getElementById('lbFrancesc').value = L.francesc||'0,00';
+  document.getElementById('lbVales').value = L.vales||'0,00';
+  document.getElementById('lbDespeses').value = L.despeses||'0,00';
+  document.getElementById('lbDespCorreos').value = L.despCorreos||'0,00';
+  document.getElementById('lbIngresBanc').value = L.ingresBanc||'0,00';
+  document.getElementById('lbVaris').value = L.varis||'0,00';
+  document.getElementById('lbSortidesEf').value = L.sortides||'0,00';
+  document.getElementById('lbIngressosHaber').value = L.ingressos_haber||'0,00';
+  const body=document.getElementById('arqueigBody');
+  (L.denoms||[]).forEach((r,i)=>{ const tr=body.children[i]; if(tr){ tr.querySelector('input').value=r.qty||'0'; }});
+  document.getElementById('lbSaldoFinal').textContent = fmtEUR(parseFloat(L.saldo_final||'0'));
+  document.getElementById('lbSaldoFinal').setAttribute('data-raw', String(L.saldo_final||'0'));
+  calcSaldoFinal();
+  return true;
+}
+
+function loadRevisionsTotals(){
+  const rev = JSON.parse(localStorage.getItem('revDia_'+dataDia.value)||'null');
+  if(rev && Array.isArray(rev.rows)){
+    const efectiu = rev.rows.reduce((acc,r)=> acc + (parseFloat(String(r.efectiu).replace(',','.'))||0), 0);
+    if(efectiu>0){
+      document.getElementById('lbIngresEfectiu').value = efectiu.toLocaleString('ca-ES',{minimumFractionDigits:2,maximumFractionDigits:2});
+    }
+    const start = localStorage.getItem('expStart_'+dataDia.value)||'';
+    const last  = localStorage.getItem('expLast_'+dataDia.value)||'';
+    expInfo.textContent = `Inici expedients: ${start or '—'} · Darrer assignat: ${last or '—'}`;
+  }else{
+    const start = localStorage.getItem('expStart_'+dataDia.value)||'';
+    const last  = localStorage.getItem('expLast_'+dataDia.value)||'';
+    expInfo.textContent = `Inici expedients: ${start||'—'} · Darrer assignat: ${last||'—'}`;
+  }
+}
+
+function tancarDia(){
+  calcSaldoFinal();
+  const d = new Date(dataDia.value);
+  const isoDema = nextISO(d);
+  const saldoFinal = parseFloat(document.getElementById('lbSaldoFinal').getAttribute('data-raw')||'0');
+  const curDenoms = Array.from(document.querySelectorAll('#arqueigBody tr')).map(tr=>({ denom: tr.querySelector('input').getAttribute('data-denom'), qty: tr.querySelector('input').value||'0' }));
+  const nextData = {
+    date: isoDema,
+    llibre: {
+      saldo_inicial: (saldoFinal).toLocaleString('ca-ES',{minimumFractionDigits:2,maximumFractionDigits:2}),
+      ingressos_efectiu: '0,00',
+      sobre: '0,00', francesc:'0,00', vales:'0,00', despeses:'0,00', despCorreos:'0,00', ingresBanc:'0,00', varis:'0,00', sortides:'0,00', ingressos_haber:'0,00',
+      denoms: curDenoms,
+      saldo_final: '0'
+    }
+  };
+  localStorage.setItem('cashDia_'+isoDema, JSON.stringify(nextData));
+  dataDia.value = isoDema;
+  document.getElementById('lbData').textContent = new Date(isoDema).toLocaleDateString('ca-ES');
+  importDay(nextData);
+  alert('Dia tancat. Saldo arrastrat i arqueig mantingut per demà.');
+}
+
+document.getElementById('btnTancar').addEventListener('click', tancarDia);
+dataDia.addEventListener('change', ()=>{
+  const spanLbDataInitGuard=document.getElementById('lbData'); if(spanLbDataInitGuard){ spanLbDataInitGuard.textContent = new Date(dataDia.value).toLocaleDateString('ca-ES'); }
+  loadRevisionsTotals(); calcSaldoFinal();
+});
+
+function previousDayISO(){ const d=new Date(dataDia.value); return new Date(d.getTime()-86400000).toISOString().slice(0,10); }
+
+renderArqueig();
+dataDia.value = todayISO();
+const spanLbDataInitGuard=document.getElementById('lbData'); if(spanLbDataInitGuard){ spanLbDataInitGuard.textContent = new Date(dataDia.value).toLocaleDateString('ca-ES'); }
+(function tryLoadPrev(){
+  const isoAhir = previousDayISO();
+  const prev = JSON.parse(localStorage.getItem('cashDia_'+isoAhir)||'null');
+  if(prev && prev.llibre){
+    document.getElementById('lbSaldoInicial').value = prev.llibre.saldo_inicial || document.getElementById('lbSaldoInicial').value;
+    const body=document.getElementById('arqueigBody');
+    (prev.llibre.denoms||[]).forEach((r,i)=>{ const tr=body.children[i]; if(tr){ tr.querySelector('input').value=r.qty||'0'; }});
+  }
+})();
+loadRevisionsTotals();
+calcSaldoFinal();
+</script>
+</body>
+</html>

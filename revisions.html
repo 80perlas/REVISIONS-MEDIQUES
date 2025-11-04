@@ -1,0 +1,281 @@
+<!doctype html>
+<html lang="ca">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Revisions — Centre Mèdic Olot, SL</title>
+<style>
+  :root{--line:#ccc;--ink:#000}
+  html,body{background:#fff;color:var(--ink);margin:0;font-family:Arial,Helvetica,sans-serif}
+  header{padding:12px 16px;border-bottom:1px solid var(--line);background:#fff;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+  h1{margin:0;font-size:18px}
+  label{font-size:13px}
+  input,select,button{border:1px solid #999;background:#fff;color:#000;padding:4px}
+  button{cursor:pointer}
+  main{padding:16px}
+  .card{padding:10px;border:1px solid #ddd;background:#fff;margin:16px 0}
+  table{width:100%;border-collapse:collapse}
+  th,td{border:1px solid var(--line);padding:6px;font-size:14px}
+  .right{text-align:right}
+  .controls{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  @page{size:A4 portrait;margin:12mm}
+</style>
+</head>
+<body>
+<header>
+  <h1>REVISIONS — CENTRE MÈDIC OLOT, SL</h1>
+  <label>Data <input id="dataDia" type="date"></label>
+  <button id="btnImprimir">Imprimir</button>
+  <span id="expInfo" style="margin-left:auto;font-size:12px;color:#333"></span>
+</header>
+
+<main>
+  <section class="card">
+    <div class="controls">
+      <button id="afegir">Afegir línia</button>
+      <button id="netejar">Netejar (taula del dia)</button>
+      <button id="guardarLocal">Guardar dia</button>
+      <button id="carregarLocal">Carregar dia</button>
+      <button id="tancarDia">Tancar dia (prepara demà)</button>
+    </div>
+    <table id="taula">
+      <thead>
+        <tr>
+          <th>NUM. EXPEDIENT</th>
+          <th>NOM I COGNOMS</th>
+          <th>DNI</th>
+          <th>TIPUS PERMIS</th>
+          <th>AGENT</th>
+          <th>EFECTIU</th>
+          <th>TASA</th>
+          <th>VISA</th>
+          <th>METGE</th>
+          <th>PSICÒLEG</th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+      <tfoot>
+        <tr>
+          <td colspan="5" class="right">TOTALS</td>
+          <td id="totalEfectiu">€0,00</td>
+          <td id="totalTasa">€0,00</td>
+          <td id="totalVisa">€0,00</td>
+          <td colspan="2"></td>
+        </tr>
+      </tfoot>
+    </table>
+  </section>
+
+  <section class="card">
+    <h3>Resums</h3>
+    <div class="grid">
+      <div>
+        <h4>Comptador diari (METGE)</h4>
+        <table><tbody id="countDiaMetge"></tbody></table>
+      </div>
+      <div>
+        <h4>Comptador diari (PSICÒLEG)</h4>
+        <table><tbody id="countDiaPsico"></tbody></table>
+      </div>
+    </div>
+    <hr>
+    <div class="grid">
+      <div>
+        <h4>Acumulat mensual (METGE)</h4>
+        <table><tbody id="countMesMetge"></tbody></table>
+      </div>
+      <div>
+        <h4>Acumulat mensual (PSICÒLEG)</h4>
+        <table><tbody id="countMesPsico"></tbody></table>
+      </div>
+    </div>
+  </section>
+</main>
+
+<template id="rowTpl">
+  <tr>
+    <td class="expedient"></td>
+    <td><input class="nom" type="text" placeholder="Nom i cognoms"></td>
+    <td><input class="dni" type="text" placeholder="DNI"></td>
+    <td><input class="tipus" type="text" placeholder="Tipus permís"></td>
+    <td><select class="agent"></select></td>
+    <td><select class="efectiu"></select></td>
+    <td><select class="tasa"></select></td>
+    <td><select class="visa"></select></td>
+    <td><select class="metge"></select></td>
+    <td><select class="psicoleg"></select></td>
+  </tr>
+</template>
+
+<script>
+const METGES = ["JOSEP FUSTE","MIREIA SUÑER","PERE MASMITJÀ"];
+const PSICOS = ["ADELA GARCIA","FINA BARRIS"];
+const AGENTS = ["TRANSIT","ARMERIA ESCATIDOR","SEU COMPTE"];
+const EFECTIU_VISA = ["75,00€","55,00€","100,00€","30,00€","65,00€"];
+const TASAS = ["24,58€","4,92€","14,75€","9,83€","4,32€"];
+
+function todayISO(){ const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; }
+function parseMoney(str){ if(!str) return 0; const clean = String(str).replace(/[^0-9,.-]/g,'').replace(/\./g,'').replace(/,(\d{2})$/,'.$1'); const n=parseFloat(clean); return isNaN(n)?0:n; }
+function fmtEUR(n){ return Number(n||0).toLocaleString('ca-ES',{style:'currency',currency:'EUR'}); }
+function fillSelect(sel, opts, placeholder='—'){ if(!sel) return; sel.innerHTML=''; const e=document.createElement('option'); e.value=''; e.textContent=placeholder; sel.appendChild(e); opts.forEach(v=>{const o=document.createElement('option'); o.value=v; o.textContent=v; sel.appendChild(o);}); }
+function nextISO(d){ const nd = new Date(d.getTime()+86400000); return `${nd.getFullYear()}-${String(nd.getMonth()+1).padStart(2,'0')}-${String(nd.getDate()).padStart(2,'0')}`; }
+
+const dataDia = document.getElementById('dataDia');
+const tbody = document.querySelector('#taula tbody');
+const tpl = document.getElementById('rowTpl');
+const expInfo = document.getElementById('expInfo');
+
+dataDia.value = todayISO();
+document.getElementById('btnImprimir').addEventListener('click', ()=> window.print());
+document.getElementById('afegir').addEventListener('click', addRow);
+document.getElementById('netejar').addEventListener('click', ()=>{ tbody.innerHTML=''; recalc(); saveDayAuto(); });
+document.getElementById('guardarLocal').addEventListener('click', ()=>{ saveDayAuto(); alert('Dia guardat'); });
+document.getElementById('carregarLocal').addEventListener('click', ()=>{ const ok=importDay(JSON.parse(localStorage.getItem(dayKey())||'null')); if(ok) alert('Dia carregat'); });
+document.getElementById('tancarDia').addEventListener('click', tancarDia);
+dataDia.addEventListener('change', ()=>{ recalc(); updateExpInfo(); });
+
+function dayKey(){ return 'revDia_'+dataDia.value; }        // registres
+function expStartKey(){ return 'expStart_'+dataDia.value; } // inici expedients del dia
+function expLastKey(){ return 'expLast_'+dataDia.value; }   // darrer assignat del dia
+
+function maxExpedientInTable(){
+  let max = 0; tbody.querySelectorAll('.expedient').forEach(td=>{ const n=parseInt(td.textContent||'0',10); if(!isNaN(n) && n>max) max=n; });
+  return max;
+}
+function previousDayISO(){ const d=new Date(dataDia.value); return new Date(d.getTime()-86400000).toISOString().slice(0,10); }
+
+function nextExpedientForToday(){
+  const existingMax = maxExpedientInTable(); if(existingMax>0) return existingMax+1;
+  const storedStart = parseInt(localStorage.getItem(expStartKey())||'0',10); if(storedStart>0) return storedStart;
+  try{
+    const ahir = previousDayISO();
+    const lastAhir = parseInt(localStorage.getItem('expLast_'+ahir)||'0',10);
+    if(lastAhir>0) return lastAhir+1;
+  }catch(e){}
+  return 2912;
+}
+
+function addRow(){
+  const node = tpl.content.cloneNode(true);
+  const tr = node.querySelector('tr');
+  tr.querySelector('.expedient').textContent = nextExpedientForToday();
+  fillSelect(tr.querySelector('select.agent'), AGENTS);
+  fillSelect(tr.querySelector('select.efectiu'), EFECTIU_VISA);
+  fillSelect(tr.querySelector('select.tasa'), TASAS);
+  fillSelect(tr.querySelector('select.visa'), EFECTIU_VISA);
+  fillSelect(tr.querySelector('select.metge'), METGES);
+  fillSelect(tr.querySelector('select.psicoleg'), PSICOS);
+  tr.addEventListener('input', ()=>{ recalc(); saveDayAuto(); });
+  tbody.appendChild(tr);
+  recalc(); saveDayAuto();
+}
+
+function totals(){
+  let te=0,tt=0,tv=0;
+  tbody.querySelectorAll('tr').forEach(tr=>{
+    te += parseMoney(tr.querySelector('select.efectiu').value);
+    tt += parseMoney(tr.querySelector('select.tasa').value);
+    tv += parseMoney(tr.querySelector('select.visa').value);
+  });
+  document.getElementById('totalEfectiu').textContent = fmtEUR(te);
+  document.getElementById('totalTasa').textContent = fmtEUR(tt);
+  document.getElementById('totalVisa').textContent = fmtEUR(tv);
+  return {te,tt,tv};
+}
+
+function countersDaily(){
+  const m={}, p={}; METGES.forEach(n=>m[n]=0); PSICOS.forEach(n=>p[n]=0);
+  tbody.querySelectorAll('tr').forEach(tr=>{
+    const mm=tr.querySelector('select.metge').value; if(mm) m[mm]++;
+    const pp=tr.querySelector('select.psicoleg').value; if(pp) p[pp]++;
+  });
+  renderPairs('countDiaMetge', m); renderPairs('countDiaPsico', p);
+}
+function countersMonthly(){
+  const y = dataDia.value.slice(0,4), mth = dataDia.value.slice(5,7);
+  const prefix = 'revDia_'; const accM={}, accP={};
+  METGES.forEach(n=>accM[n]=0); PSICOS.forEach(n=>accP[n]=0);
+  for(let i=0;i<localStorage.length;i++){
+    const k = localStorage.key(i); if(!k || !k.startsWith(prefix)) continue;
+    const date = k.substring(prefix.length);
+    if(date.slice(0,4)!==y || date.slice(5,7)!==mth) continue;
+    try{
+      const d = JSON.parse(localStorage.getItem(k)||'null');
+      (d?.rows||[]).forEach(r=>{ if(r.metge) accM[r.metge]=(accM[r.metge]||0)+1; if(r.psicoleg) accP[r.psicoleg]=(accP[r.psicoleg]||0)+1; });
+    }catch(e){}
+  }
+  tbody.querySelectorAll('tr').forEach(tr=>{
+    const mm=tr.querySelector('select.metge').value; if(mm) accM[mm]=(accM[mm]||0)+1;
+    const pp=tr.querySelector('select.psicoleg').value; if(pp) accP[pp]=(accP[pp]||0)+1;
+  });
+  renderPairs('countMesMetge', accM); renderPairs('countMesPsico', accP);
+}
+function renderPairs(id,obj){ const el=document.getElementById(id); el.innerHTML=''; Object.entries(obj).forEach(([k,v])=>{ const tr=document.createElement('tr'); tr.innerHTML=`<td>${k}</td><td class="right">${v}</td>`; el.appendChild(tr); }); }
+
+function exportDay(){
+  const rows = Array.from(tbody.querySelectorAll('tr')).map(tr=>({
+    expedient: tr.querySelector('.expedient').textContent,
+    nom: tr.querySelector('input.nom').value,
+    dni: tr.querySelector('input.dni').value,
+    tipus: tr.querySelector('input.tipus').value,
+    agent: tr.querySelector('select.agent').value,
+    efectiu: tr.querySelector('select.efectiu').value,
+    tasa: tr.querySelector('select.tasa').value,
+    visa: tr.querySelector('select.visa').value,
+    metge: tr.querySelector('select.metge').value,
+    psicoleg: tr.querySelector('select.psicoleg').value,
+  }));
+  const last = rows.reduce((mx,r)=>Math.max(mx, parseInt(r.expedient||'0',10)||0), 0);
+  if(last>0){ localStorage.setItem(expLastKey(), String(last)); }
+  return { date: dataDia.value, rows };
+}
+
+function importDay(data){
+  if(!data) return false;
+  tbody.innerHTML='';
+  (data.rows||[]).forEach(r=>{
+    addRow();
+    const tr = tbody.lastElementChild;
+    tr.querySelector('.expedient').textContent = r.expedient || tr.querySelector('.expedient').textContent;
+    tr.querySelector('input.nom').value = r.nom||'';
+    tr.querySelector('input.dni').value = r.dni||'';
+    tr.querySelector('input.tipus').value = r.tipus||'';
+    tr.querySelector('select.agent').value = r.agent||'';
+    tr.querySelector('select.efectiu').value = r.efectiu||'';
+    tr.querySelector('select.tasa').value = r.tasa||'';
+    tr.querySelector('select.visa').value = r.visa||'';
+    tr.querySelector('select.metge').value = r.metge||'';
+    tr.querySelector('select.psicoleg').value = r.psicoleg||'';
+  });
+  recalc();
+  return true;
+}
+
+function saveDayAuto(){ localStorage.setItem(dayKey(), JSON.stringify(exportDay())); updateExpInfo(); }
+function updateExpInfo(){
+  const start = localStorage.getItem(expStartKey()) || '';
+  const last = localStorage.getItem(expLastKey()) || '';
+  expInfo.textContent = `Inici expedients del dia: ${start||'—'} · Darrer assignat: ${last||'—'}`;
+}
+
+function tancarDia(){
+  const exported = exportDay();
+  const last = parseInt(localStorage.getItem(expLastKey())||'0',10);
+  const d = new Date(dataDia.value);
+  const isoDema = nextISO(d);
+  const nextStart = (last>0 ? last+1 : 2912);
+  localStorage.setItem('expStart_'+isoDema, String(nextStart));
+  alert('Dia tancat. Inici d\'expedients de demà: '+nextStart);
+}
+
+function recalc(){ totals(); countersDaily(); countersMonthly(); }
+
+dataDia.value = todayISO();
+addRow(); addRow();
+const saved = localStorage.getItem(dayKey());
+if(saved){ importDay(JSON.parse(saved)); }
+recalc(); updateExpInfo();
+</script>
+</body>
+</html>
